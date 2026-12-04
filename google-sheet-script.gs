@@ -1,7 +1,7 @@
 /**
  * Falegnametro → Google Sheet + report PDF su Google Drive
  *
- * Incolla questo codice in Estensioni → Apps Script del foglio e pubblicalo come "App web"
+ * Progetto Apps Script autonomo (account admin@flipup.it), pubblicato come "App web"
  * (Esegui come: Me · Chi ha accesso: Chiunque). Dopo ogni modifica: Gestisci deployment →
  * modifica → Nuova versione, altrimenti resta attiva la versione vecchia.
  *
@@ -11,6 +11,7 @@
  *     nella colonna "report_pdf" della stessa riga, pronto da aprire e stampare;
  *  3. manda una mail con il PDF allegato agli indirizzi di EMAIL_TO.
  */
+const SHEET_ID = '1J6tp9yeqphRHcNpvuuchbUEzlMxT4IGOnRQ1OMv5Ucw'; // foglio "Risposte Falegnametro"
 const FOLDER_NAME = 'Falegnametro - Report';
 const EMAIL_TO = 'admin@flipup.it,assiaberetta@flipup.it,mariasolepasini@flipup.it,info@albricci.com';
 
@@ -35,7 +36,7 @@ function doPost(e) {
 }
 
 function getSheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SpreadsheetApp.openById(SHEET_ID);
   return ss.getSheets()[0];
 }
 
@@ -128,4 +129,11 @@ function getFolder_() {
 // Per controllare dal browser che l'app web risponda.
 function doGet() {
   return ContentService.createTextOutput('Falegnametro: collegamento attivo');
+}
+
+// Da eseguire una volta per dare i permessi (foglio, Drive, mail).
+function autorizza() {
+  getSheet_();
+  getFolder_();
+  Logger.log('Mail rimanenti oggi: ' + MailApp.getRemainingDailyQuota());
 }
