@@ -6,12 +6,13 @@
  * modifica → Nuova versione, altrimenti resta attiva la versione vecchia.
  *
  * Ogni test compilato:
- *  1. aggiunge una riga al foglio "Risposte" (le colonne si creano da sole);
+ *  1. aggiunge una riga al primo foglio del file (le colonne si creano da sole);
  *  2. salva il report PDF nella cartella Drive "Falegnametro - Report" e mette il link
- *     nella colonna "report_pdf" della stessa riga, pronto da aprire e stampare.
+ *     nella colonna "report_pdf" della stessa riga, pronto da aprire e stampare;
+ *  3. manda una mail con il PDF allegato agli indirizzi di EMAIL_TO.
  */
-const SHEET_NAME = 'Risposte';
 const FOLDER_NAME = 'Falegnametro - Report';
+const EMAIL_TO = 'admin@flipup.it,assiaberetta@flipup.it,mariasolepasini@flipup.it,info@albricci.com';
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -35,7 +36,7 @@ function doPost(e) {
 
 function getSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  return ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
+  return ss.getSheets()[0];
 }
 
 function getHeaders_(sh, keys) {
@@ -68,20 +69,55 @@ function saveReport_(sh, r) {
   const name = (r.filename || 'Falegnametro - report.pdf');
   const blob = Utilities.newBlob(bytes, 'application/pdf', name);
   const file = getFolder_().createFile(blob);
+  const info = findRow_(sh, r.id);
+  try { sendMail_(blob, file, info); } catch (err) { console.error(err); }
 
+  if (info) {
+    sh.getRange(info.row, info.headers.indexOf('report_pdf') + 1).setRichTextValue(
+      SpreadsheetApp.newRichTextValue().setText('Apri PDF').setLinkUrl(file.getUrl()).build());
+  }
+}
+
+// Trova la riga del test (per id) e ne restituisce i dati.
+function findRow_(sh, id) {
   const headers = getHeaders_(sh, ['id', 'report_pdf']);
-  const idCol = headers.indexOf('id') + 1;
-  const pdfCol = headers.indexOf('report_pdf') + 1;
   const last = sh.getLastRow();
-  if (last < 2) return;
-  const ids = sh.getRange(2, idCol, last - 1, 1).getValues();
-  for (let i = ids.length - 1; i >= 0; i--) {
-    if (ids[i][0] === r.id) {
-      sh.getRange(i + 2, pdfCol).setRichTextValue(
-        SpreadsheetApp.newRichTextValue().setText('Apri PDF').setLinkUrl(file.getUrl()).build());
-      return;
+  if (last < 2) return null;
+  const values = sh.getRange(2, 1, last - 1, headers.length).getValues();
+  const idCol = headers.indexOf('id');
+  for (let i = values.length - 1; i >= 0; i--) {
+    if (values[i][idCol] === id) {
+      const data = {};
+      headers.forEach((h, k) => data[h] = values[i][k]);
+      return { row: i + 2, headers: headers, data: data };
     }
   }
+  return null;
+}
+
+function sendMail_(blob, file, info) {
+  const d = (info && info.data) || {};
+  const azienda = d.azienda || 'azienda';
+  const righe = [
+    ['Nome', d.nome], ['Azienda', d.azienda], ['Città', d.citta], ['Email', d.email],
+    ['Telefono', d.telefono], ['Indice Falegnametro', d.indice_falegnametro],
+    ['Profilo', d.profilo], ['Priorità', d.priorita],
+  ].filter(x => x[1] !== undefined && x[1] !== '');
+  const testo = 'Nuovo check-up Falegnametro compilato.\n\n' +
+    righe.map(x => x[0] + ': ' + x[1]).join('\n') +
+    '\n\nIl report completo da stampare è in allegato.\nCopia su Drive: ' + file.getUrl();
+  const html = '<p>Nuovo check-up <b>Falegnametro</b> compilato.</p><table cellpadding="4">' +
+    righe.map(x => '<tr><td style="color:#6b6b6b">' + x[0] + '</td><td><b>' + esc_(x[1]) + '</b></td></tr>').join('') +
+    '</table><p>Il report completo da stampare è in allegato.<br><a href="' + file.getUrl() + '">Copia su Drive</a></p>';
+  MailApp.sendEmail({
+    to: EMAIL_TO,
+    subject: 'Falegnametro – ' + azienda + (d.citta ? ' (' + d.citta + ')' : '') + ' – report da stampare',
+    body: testo, htmlBody: html, attachments: [blob], name: 'Falegnametro',
+  });
+}
+
+function esc_(v) {
+  return String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 }
 
 function getFolder_() {
