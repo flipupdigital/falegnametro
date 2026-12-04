@@ -414,7 +414,8 @@ async function sendAll(){
   ok.textContent = "Fatto, " + (lead.nome.split(" ")[0] || "grazie") + "! Il tuo check-up è registrato: il report completo te lo consegniamo stampato, di persona.";
   ok.classList.remove("hidden");
 }
-const reportName = () => "Falegnametro - " + (((lead && lead.azienda) || "report").replace(/[^\w\sàèéìòù-]/gi,"").trim() || "report");
+const cleanName = v => String(v || "").replace(/[^\w\sàèéìòùÀÈÉÌÒÙ'-]/gi,"").replace(/\s+/g," ").trim();
+const reportName = () => ["Falegnametro", cleanName(lead && lead.azienda) || "report", cleanName(lead && lead.nome)].filter(Boolean).join(" - ");
 
 /* ===== REPORT PDF ===== */
 function svgToPng(svg, px){
