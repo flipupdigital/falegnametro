@@ -79,6 +79,21 @@
     <button class="btn" onclick="start()">Inizia il check-up →</button>
   </div>
 
+  <!-- ANAGRAFICA -->
+  <div id="anag" class="card hidden">
+    <h2>Prima di iniziare, presentati</h2>
+    <p class="note" style="font-size:15px">Ci servono per prepararti il report completo, che ti consegneremo stampato.</p>
+    <form id="anagForm" onsubmit="return saveAnag(event)">
+      <input type="text" name="nome" placeholder="Nome e cognome" autocomplete="name" required>
+      <input type="text" name="azienda" placeholder="Nome della falegnameria" autocomplete="organization" required>
+      <input type="text" name="citta" placeholder="Città" autocomplete="address-level2" required>
+      <input type="email" name="email" placeholder="Email" autocomplete="email" required>
+      <input type="tel" name="telefono" placeholder="Telefono (WhatsApp)" autocomplete="tel">
+      <label class="check"><input type="checkbox" required> Acconsento al trattamento dei dati per ricevere il report ed essere ricontattato.</label>
+      <button class="btn" type="submit">Vai alle domande →</button>
+    </form>
+  </div>
+
   <!-- QUIZ -->
   <div id="quiz" class="card hidden">
     <div class="progress"><div id="prog"></div></div>
@@ -120,17 +135,11 @@
     </div>
 
     <div class="card" style="margin-top:20px" id="leadCard">
-      <h2>Scarica il report completo</h2>
-      <p class="note" style="font-size:15px">Un PDF con i tuoi punteggi, il profilo e un piano d'azione in 3 passi per ognuna delle tue 3 priorità.</p>
-      <form id="leadForm" onsubmit="return sendLead(event)">
-        <input type="text" name="nome" placeholder="Nome e cognome" required>
-        <input type="text" name="azienda" placeholder="Nome della falegnameria" required>
-        <input type="email" name="email" placeholder="Email" required>
-        <input type="tel" name="telefono" placeholder="Telefono (WhatsApp)">
-        <label class="check"><input type="checkbox" required> Acconsento al trattamento dei dati per ricevere il report e essere ricontattato.</label>
-        <button class="btn" type="submit" id="leadBtn">Scarica il report PDF</button>
-      </form>
-      <div id="leadOk" class="ok hidden">Fatto! Il report è stato scaricato.<br><button class="btn ghost" style="padding:10px 0 0" onclick="downloadReport()">Scaricalo di nuovo</button></div>
+      <h2>Il tuo report completo</h2>
+      <p class="note" style="font-size:15px">Punteggi, profilo e un piano d'azione in 3 passi per ognuna delle tue 3 priorità.</p>
+      <p id="sendWait" class="note" style="font-size:15px">Sto registrando il tuo check-up…</p>
+      <div id="leadOk" class="ok hidden"></div>
+      <div id="leadErr" class="hidden"><p class="note" style="font-size:15px;color:var(--red)">Non sono riuscito a registrare il check-up. Controlla la connessione e riprova.</p><button class="btn" onclick="sendAll()">Riprova</button></div>
     </div>
     <p style="text-align:center;margin-top:18px"><button class="btn ghost" onclick="location.reload()">↺ Rifai il test</button></p>
   </div>
@@ -269,7 +278,14 @@ const $ = id => document.getElementById(id);
 const isNA = areaId => answers[areaId+"_gate"] === 1;
 const skip = s => s.type==="area" && isNA(s.areaId);
 
-function start(){ $("intro").classList.add("hidden"); $("quiz").classList.remove("hidden"); render(); }
+function start(){ $("intro").classList.add("hidden"); $("anag").classList.remove("hidden"); window.scrollTo(0,0); }
+function saveAnag(e){
+  e.preventDefault();
+  const f = new FormData(e.target);
+  lead = {nome: f.get("nome").trim(), azienda: f.get("azienda").trim(), citta: f.get("citta").trim(), email: f.get("email").trim(), telefono: f.get("telefono").trim()};
+  $("anag").classList.add("hidden"); $("quiz").classList.remove("hidden"); window.scrollTo(0,0); render();
+  return false;
+}
 
 function render(){
   const s = steps[cur];
@@ -319,6 +335,7 @@ function finish(){
   const prios = [...AREAS].filter(a => scores[a.id] !== null).sort((a,b)=>scores[a.id]-scores[b.id]).slice(0,3);
   results = {scores,total,arch,prios};
   showResults();
+  sendAll();
 }
 
 const color = v => v>=67 ? "var(--green)" : v>=40 ? "var(--amber)" : "var(--red)";
@@ -356,15 +373,18 @@ function radarSVG(scores){
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-75 -12 ${size+150} ${size+24}" width="100%" style="max-width:440px">${g}</svg>`;
 }
 
-/* ===== LEAD → GOOGLE SHEET ===== */
+/* ===== INVIO → GOOGLE SHEET + REPORT PDF SU DRIVE ===== */
+// Il report non si scarica: il PDF viene salvato su Google Drive e il link compare nel foglio,
+// così lo stampiamo e lo consegniamo a mano.
 let lead = null;
-async function sendLead(e){
-  e.preventDefault();
-  const f = new FormData(e.target);
+let sentId = null;
+const post = body => fetch(SHEET_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});
+async function sendAll(){
   const {scores,total,arch,prios} = results;
-  lead = {nome: f.get("nome"), azienda: f.get("azienda"), email: f.get("email"), telefono: f.get("telefono")};
+  $("leadErr").classList.add("hidden"); $("sendWait").classList.remove("hidden");
+  const id = sentId || ("FM-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2,6).toUpperCase());
   const payload = {
-    ...lead,
+    id, ...lead,
     indice_falegnametro: total, profilo: ARCHETYPES[arch].name,
     priorita: prios.map(p=>p.name).join(", "),
     strumento_rilievi: AREAS.find(a=>a.id==="rilievi").qs[0].o[answers.rilievi_0],
@@ -376,17 +396,24 @@ async function sendLead(e){
     risposte: steps.filter(s => !skip(s)).map(s => s.q + " → " + s.o[answers[s.id]]).join(" | "),
   };
   console.log("Lead Falegnametro:", payload);
-  const btn = $("leadBtn"); btn.disabled = true; btn.textContent = "Preparo il report…";
-  if (SHEET_URL) {
-    // text/plain + no-cors: nessuna richiesta preliminare, funziona con Apps Script
-    fetch(SHEET_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
-      .catch(err => console.error(err));
+  try {
+    if (SHEET_URL) {
+      if (!sentId) { await post(payload); sentId = id; }
+      const doc = await buildReport();
+      const pdf = doc.output("datauristring").split(",")[1];
+      await post({type:"report", id, filename: reportName() + ".pdf", pdf});
+    }
+  } catch(err) {
+    console.error(err);
+    $("sendWait").classList.add("hidden"); $("leadErr").classList.remove("hidden");
+    return;
   }
-  try { await downloadReport(); }
-  catch(err){ console.error(err); alert("Non sono riuscito a creare il PDF. Riprova tra poco."); btn.disabled=false; btn.textContent="Scarica il report PDF"; return false; }
-  e.target.classList.add("hidden"); $("leadOk").classList.remove("hidden");
-  return false;
+  $("sendWait").classList.add("hidden");
+  const ok = $("leadOk");
+  ok.textContent = "Fatto, " + (lead.nome.split(" ")[0] || "grazie") + "! Il tuo check-up è registrato: il report completo te lo consegniamo stampato, di persona.";
+  ok.classList.remove("hidden");
 }
+const reportName = () => "Falegnametro - " + (((lead && lead.azienda) || "report").replace(/[^\w\sàèéìòù-]/gi,"").trim() || "report");
 
 /* ===== REPORT PDF ===== */
 function svgToPng(svg, px){
@@ -416,6 +443,7 @@ async function buildReport(){
   doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.text("Report del check-up della falegnameria", L, 22);
   doc.setFont("helvetica","bold"); doc.text((lead && lead.azienda) || "", R, 15, {align:"right"});
   doc.setFont("helvetica","normal"); doc.text(new Date().toLocaleDateString("it-IT"), R, 22, {align:"right"});
+  if (lead) { doc.setFontSize(8.5); doc.text([lead.nome, lead.citta].filter(Boolean).join(" · "), R, 27, {align:"right"}); }
 
   // indice
   y = 44;
@@ -485,11 +513,6 @@ async function buildReport(){
   doc.text(doc.splitTextToSize("Vuoi capire da dove partire? Contattaci: ti aiutiamo a trasformare queste priorità in risultati concreti.", W), L, y);
   footer();
   return doc;
-}
-async function downloadReport(){
-  const doc = await buildReport();
-  const nome = ((lead && lead.azienda) || "report").replace(/[^\w\sàèéìòù-]/gi,"").trim() || "report";
-  doc.save("Falegnametro - " + nome + ".pdf");
 }
 </script>
 </body>
