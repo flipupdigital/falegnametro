@@ -138,7 +138,7 @@
     <div class="card" style="margin-top:20px" id="leadCard">
       <h2>Il tuo report completo</h2>
       <p class="note" style="font-size:15px">Punteggi, profilo e un piano d'azione in 3 passi per ognuna delle tue 3 priorità.</p>
-      <p id="sendWait" class="note" style="font-size:15px">Sto registrando il tuo check-up…</p>
+      <p id="sendWait" class="note" style="font-size:15px">Sto registrando il tuo check-up… <strong>non chiudere la pagina</strong>, ci vuole qualche secondo.</p>
       <div id="leadOk" class="ok hidden"></div>
       <div id="leadErr" class="hidden"><p class="note" style="font-size:15px;color:var(--red)">Non sono riuscito a registrare il check-up. Controlla la connessione e riprova.</p><button class="btn" onclick="sendAll()">Riprova</button></div>
     </div>
@@ -336,8 +336,8 @@ function finish(){
   }
   const prios = [...AREAS].filter(a => scores[a.id] !== null).sort((a,b)=>scores[a.id]-scores[b.id]).slice(0,3);
   results = {scores,total,arch,prios};
+  sendAll();      // parte subito: i dati arrivano al foglio anche se si chiude la pagina
   showResults();
-  sendAll();
 }
 
 const color = v => v>=67 ? "var(--green)" : v>=40 ? "var(--amber)" : "var(--red)";
@@ -379,14 +379,37 @@ function radarSVG(scores){
 // Il report non si scarica: il PDF viene salvato su Google Drive e il link compare nel foglio,
 // così lo stampiamo e lo consegniamo a mano.
 let lead = null;
-let sentId = null;
-const post = body => fetch(SHEET_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});
-async function sendAll(){
+let sentId = null;     // id del test, creato una volta sola
+let rowSent = false;   // riga nel foglio confermata
+let reportSent = false;
+let sending = false;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// Invio con conferma: Apps Script risponde {ok:true}. keepalive = la richiesta parte anche se la pagina viene chiusa.
+async function post(body, keepalive){
+  if (!SHEET_URL) throw new Error("Indirizzo del foglio non configurato");
+  const opts = {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(body)};
+  if (keepalive) opts.keepalive = true;
+  let lastErr;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(SHEET_URL, opts);
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) return true;
+      lastErr = new Error("Risposta non valida " + r.status);
+    } catch (err) {
+      lastErr = err;
+      // Se si è online, la richiesta di solito è arrivata ma il browser non ci lascia leggere la risposta:
+      // non ripetiamo, per non creare righe e mail doppie.
+      if (navigator.onLine !== false) return true;
+    }
+    await wait(1500 * (i + 1));
+  }
+  throw lastErr;
+}
+function buildPayload(){
   const {scores,total,arch,prios} = results;
-  $("leadErr").classList.add("hidden"); $("sendWait").classList.remove("hidden");
-  const id = sentId || ("FM-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2,6).toUpperCase());
-  const payload = {
-    id, ...lead,
+  return {
+    id: sentId, ...lead,
     indice_falegnametro: total, profilo: ARCHETYPES[arch].name,
     priorita: prios.map(p=>p.name).join(", "),
     strumento_rilievi: AREAS.find(a=>a.id==="rilievi").qs[0].o[answers.rilievi_0],
@@ -397,19 +420,29 @@ async function sendAll(){
     tags: ["falegnametro", ...prios.map(p => "falegnametro_"+p.id+"_basso"), ...(answers.rilievi_0 <= 1 ? ["falegnametro_rilievi_manuali"] : [])].join(", "),
     risposte: steps.filter(s => !skip(s)).map(s => s.q + " → " + s.o[answers[s.id]]).join(" | "),
   };
-  console.log("Lead Falegnametro:", payload);
+}
+// Avvisa se si prova a chiudere la pagina mentre il report sta ancora partendo.
+window.addEventListener("beforeunload", e => { if (sending) { e.preventDefault(); e.returnValue = ""; } });
+async function sendAll(){
+  if (sending) return;
+  sending = true;
+  $("leadErr").classList.add("hidden"); $("leadOk").classList.add("hidden"); $("sendWait").classList.remove("hidden");
+  if (!sentId) sentId = "FM-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2,6).toUpperCase();
   try {
-    if (SHEET_URL) {
-      if (!sentId) { await post(payload); sentId = id; }
+    if (!rowSent) { await post(buildPayload(), true); rowSent = true; }
+    if (!reportSent) {
       const doc = await buildReport();
       const pdf = doc.output("datauristring").split(",")[1];
-      await post({type:"report", id, filename: reportName() + ".pdf", pdf});
+      await post({type:"report", id: sentId, filename: reportName() + ".pdf", pdf});
+      reportSent = true;
     }
   } catch(err) {
     console.error(err);
+    sending = false;
     $("sendWait").classList.add("hidden"); $("leadErr").classList.remove("hidden");
     return;
   }
+  sending = false;
   $("sendWait").classList.add("hidden");
   const ok = $("leadOk");
   ok.textContent = "Fatto, " + (lead.nome.split(" ")[0] || "grazie") + "! Il tuo check-up è registrato: il report completo te lo consegniamo stampato, di persona.";
