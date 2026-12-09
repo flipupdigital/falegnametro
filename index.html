@@ -87,6 +87,7 @@
     <form id="anagForm" onsubmit="return saveAnag(event)">
       <input type="text" name="nome" placeholder="Nome e cognome" autocomplete="name" required>
       <input type="text" name="azienda" placeholder="Nome dell'azienda" autocomplete="organization" required>
+      <input type="text" name="ruolo" placeholder="Ruolo in azienda (es. titolare, responsabile tecnico)" autocomplete="organization-title" required>
       <input type="text" name="citta" placeholder="Città" autocomplete="address-level2" required>
       <input type="email" name="email" placeholder="Email" autocomplete="email" required>
       <input type="tel" name="telefono" placeholder="Telefono (WhatsApp)" autocomplete="tel">
@@ -285,7 +286,7 @@ function start(){ $("intro").classList.add("hidden"); $("anag").classList.remove
 function saveAnag(e){
   e.preventDefault();
   const f = new FormData(e.target);
-  lead = {nome: f.get("nome").trim(), azienda: f.get("azienda").trim(), citta: f.get("citta").trim(), email: f.get("email").trim(), telefono: f.get("telefono").trim()};
+  lead = {nome: f.get("nome").trim(), azienda: f.get("azienda").trim(), ruolo: f.get("ruolo").trim(), citta: f.get("citta").trim(), email: f.get("email").trim(), telefono: f.get("telefono").trim()};
   $("anag").classList.add("hidden"); $("quiz").classList.remove("hidden"); window.scrollTo(0,0); render();
   return false;
 }
@@ -482,7 +483,7 @@ async function buildReport(){
   doc.setFont("helvetica","normal"); doc.setFontSize(10); doc.text("Report del check-up della falegnameria", L, 22);
   doc.setFont("helvetica","bold"); doc.text((lead && lead.azienda) || "", R, 15, {align:"right"});
   doc.setFont("helvetica","normal"); doc.text(new Date().toLocaleDateString("it-IT"), R, 22, {align:"right"});
-  if (lead) { doc.setFontSize(8.5); doc.text([lead.nome, lead.citta].filter(Boolean).join(" · "), R, 27, {align:"right"}); }
+  if (lead) { doc.setFontSize(8.5); doc.text([lead.nome, lead.ruolo, lead.citta].filter(Boolean).join(" · "), R, 27, {align:"right"}); }
 
   // indice
   y = 44;
