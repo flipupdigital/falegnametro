@@ -73,7 +73,7 @@
   <!-- INTRO -->
   <div id="intro" class="card hero">
     <h1>Quanto è solida la tua falegnameria?</h1>
-    <p>Rispondi a qualche domanda e scopri il tuo <strong>Indice Falegnametro</strong>: un punteggio su 12 aree chiave, il tuo profilo d'impresa e le 3 priorità su cui lavorare subito.</p>
+    <p>Rispondi a qualche domanda: riceverai un report con il tuo <strong>Indice Falegnametro</strong>, cioè un punteggio su 12 aree chiave, il tuo profilo d'impresa e le 3 priorità su cui lavorare subito. Il report ti verrà consegnato stampato, di persona.</p>
     <div class="pills">
       <span class="pill">⏱ 7 minuti</span><span class="pill">📱 Dal telefono</span><span class="pill">🔒 Risposte riservate</span><span class="pill">🎯 Consigli concreti</span>
     </div>
@@ -110,7 +110,7 @@
 
   <!-- RESULTS -->
   <div id="results" class="hidden">
-    <div class="card">
+    <div class="card hidden" id="scoreCard"><!-- risultati non mostrati: arrivano nel report stampato -->
       <section class="score-hero">
         <div class="note">Il tuo Indice Falegnametro</div>
         <div class="big"><span id="total">0</span><small>/100</small></div>
@@ -135,14 +135,15 @@
       </section>
     </div>
 
-    <div class="card" style="margin-top:20px" id="leadCard">
-      <h2>Il tuo report completo</h2>
-      <p class="note" style="font-size:15px">Punteggi, profilo e un piano d'azione in 3 passi per ognuna delle tue 3 priorità.</p>
-      <p id="sendWait" class="note" style="font-size:15px">Sto registrando il tuo check-up… <strong>non chiudere la pagina</strong>, ci vuole qualche secondo.</p>
+    <div class="card" id="leadCard" style="text-align:center">
+      <div style="font-size:44px;line-height:1">🪵</div>
+      <h2 id="thanksTitle">Grazie, hai completato il check-up!</h2>
+      <p style="font-size:16px;margin:0 0 14px">Le tue risposte ora le analizziamo noi. Riceverai <strong>il report completo con la tua valutazione</strong>: il tuo Indice Falegnametro, il profilo della tua azienda e un piano d'azione sulle 3 aree su cui lavorare per prime.</p>
+      <p style="font-size:16px;margin:0 0 18px">Il report <strong>ti verrà consegnato stampato, di persona</strong>.</p>
+      <p id="sendWait" class="note" style="font-size:15px">Sto registrando le tue risposte… <strong>non chiudere la pagina</strong>, ci vuole qualche secondo.</p>
       <div id="leadOk" class="ok hidden"></div>
-      <div id="leadErr" class="hidden"><p class="note" style="font-size:15px;color:var(--red)">Non sono riuscito a registrare il check-up. Controlla la connessione e riprova.</p><button class="btn" onclick="sendAll()">Riprova</button></div>
+      <div id="leadErr" class="hidden"><p class="note" style="font-size:15px;color:var(--red)">Non sono riuscito a registrare le risposte. Controlla la connessione e riprova.</p><button class="btn" onclick="sendAll()">Riprova</button></div>
     </div>
-    <p style="text-align:center;margin-top:18px"><button class="btn ghost" onclick="location.reload()">↺ Rifai il test</button></p>
   </div>
 </div>
 
@@ -346,6 +347,8 @@ function showResults(){
   const {scores,total,arch,prios} = results;
   $("quiz").classList.add("hidden"); $("results").classList.remove("hidden");
   window.scrollTo(0,0);
+  const nome = (lead && lead.nome || "").trim().split(" ")[0];
+  if (nome) $("thanksTitle").textContent = "Grazie " + nome + ", hai completato il check-up!";
   // contatore animato
   let n=0; const t=setInterval(()=>{ n+=2; if(n>=total){n=total;clearInterval(t);} $("total").textContent=n; },20);
   $("totalLabel").textContent = total>=70 ? "Azienda solida 💪" : total>=45 ? "Buone basi, margini di crescita importanti" : "Ci sono aree critiche su cui intervenire";
@@ -445,7 +448,7 @@ async function sendAll(){
   sending = false;
   $("sendWait").classList.add("hidden");
   const ok = $("leadOk");
-  ok.textContent = "Fatto, " + (lead.nome.split(" ")[0] || "grazie") + "! Il tuo check-up è registrato: il report completo te lo consegniamo stampato, di persona.";
+  ok.textContent = "✓ Risposte registrate. Ora puoi chiudere la pagina.";
   ok.classList.remove("hidden");
 }
 const cleanName = v => String(v || "").replace(/[^\w\sàèéìòùÀÈÉÌÒÙ'-]/gi,"").replace(/\s+/g," ").trim();
