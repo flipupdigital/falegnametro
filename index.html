@@ -272,6 +272,7 @@ const steps = [
 ];
 const answers = {};
 let cur = 0;
+let advancing = false; // evita che un doppio tocco salti una domanda
 let results = null;
 
 const $ = id => document.getElementById(id);
@@ -301,7 +302,7 @@ function render(){
     const b = document.createElement("button");
     b.className = "opt" + (answers[s.id]===i ? " sel" : "");
     b.textContent = txt;
-    b.onclick = () => { answers[s.id]=i; b.classList.add("sel"); setTimeout(next, 180); };
+    b.onclick = () => { if (advancing) return; advancing = true; answers[s.id]=i; b.classList.add("sel"); setTimeout(() => { advancing = false; next(); }, 180); };
     box.appendChild(b);
   });
 }
