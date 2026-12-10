@@ -16,23 +16,22 @@ const FOLDER_NAME = 'Falegnametro - Report';
 const EMAIL_TO = 'admin@flipup.it,assiaberetta@flipup.it,mariasolepasini@flipup.it,info@albricci.com';
 
 function doPost(e) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    const incoming = JSON.parse(e.postData.contents);
-    const sh = getSheet_();
-
-    if (incoming.type === 'report') {
-      saveReport_(sh, incoming);
-    } else {
-      appendRow_(sh, Object.assign({ data_ora: new Date() }, incoming, { report_pdf: '' }));
-    }
-
-    return ContentService.createTextOutput(JSON.stringify({ ok: true }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } finally {
-    lock.releaseLock();
+  const incoming = JSON.parse(e.postData.contents);
+  if (incoming.type === 'report') {
+    saveReport_(incoming);
+  } else {
+    withLock_(() => appendRow_(getSheet_(), Object.assign({ data_ora: new Date() }, incoming, { report_pdf: '' })));
   }
+  return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Il blocco serve solo per le scritture sul foglio (brevi): Drive e mail lavorano fuori,
+// così con tanti test insieme (es. durante un evento) nessuno resta in coda fino al timeout.
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(120000);
+  try { return fn(); } finally { lock.releaseLock(); }
 }
 
 function getSheet_() {
@@ -65,18 +64,21 @@ function appendRow_(sh, data) {
   sh.appendRow(row);
 }
 
-function saveReport_(sh, r) {
+function saveReport_(r) {
   const bytes = Utilities.base64Decode(r.pdf);
   const name = (r.filename || 'Falegnametro - report.pdf');
   const blob = Utilities.newBlob(bytes, 'application/pdf', name);
   const file = getFolder_().createFile(blob);
-  const info = findRow_(sh, r.id);
+  const info = withLock_(() => {
+    const sh = getSheet_();
+    const found = findRow_(sh, r.id);
+    if (found) {
+      sh.getRange(found.row, found.headers.indexOf('report_pdf') + 1).setRichTextValue(
+        SpreadsheetApp.newRichTextValue().setText('Apri PDF').setLinkUrl(file.getUrl()).build());
+    }
+    return found;
+  });
   try { sendMail_(blob, file, info); } catch (err) { console.error(err); }
-
-  if (info) {
-    sh.getRange(info.row, info.headers.indexOf('report_pdf') + 1).setRichTextValue(
-      SpreadsheetApp.newRichTextValue().setText('Apri PDF').setLinkUrl(file.getUrl()).build());
-  }
 }
 
 // Trova la riga del test (per id) e ne restituisce i dati.
@@ -100,7 +102,7 @@ function sendMail_(blob, file, info) {
   const d = (info && info.data) || {};
   const azienda = d.azienda || 'azienda';
   const righe = [
-    ['Nome', d.nome], ['Azienda', d.azienda], ['Città', d.citta], ['Email', d.email],
+    ['Nome', d.nome], ['Azienda', d.azienda], ['Ruolo', d.ruolo], ['Città', d.citta], ['Email', d.email],
     ['Telefono', d.telefono], ['Indice Falegnametro', d.indice_falegnametro],
     ['Profilo', d.profilo], ['Priorità', d.priorita],
   ].filter(x => x[1] !== undefined && x[1] !== '');
