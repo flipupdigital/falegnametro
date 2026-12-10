@@ -137,14 +137,21 @@
     </div>
 
     <div class="card" id="leadCard" style="text-align:center">
-      <div style="font-size:44px;line-height:1">🪵</div>
-      <h2 id="thanksTitle">Grazie, hai completato il check-up!</h2>
-      <p style="font-size:16px;margin:0 0 14px">Le tue risposte ora le analizziamo noi. Riceverai <strong>il report completo con la tua valutazione</strong>: il tuo Indice Falegnametro, il profilo della tua azienda e un piano d'azione sulle 3 aree su cui lavorare per prime.</p>
-      <p style="font-size:16px;margin:0 0 18px">Il report <strong>ti verrà consegnato stampato, di persona</strong>.</p>
-      <p id="sendWait" class="note" style="font-size:15px">Sto registrando le tue risposte… <strong>non chiudere la pagina</strong>, ci vuole qualche secondo.</p>
-      <div id="leadOk" class="ok hidden"></div>
-      <div id="leadErr" class="hidden"><p class="note" style="font-size:15px;color:var(--red)">Non sono riuscito a registrare le risposte. Controlla la connessione e riprova.</p><button class="btn" onclick="sendAll()">Riprova</button></div>
+      <div id="sendWait">
+        <div class="spinner" aria-hidden="true"></div>
+        <h2>Un attimo, stiamo salvando le tue risposte…</h2>
+        <p style="font-size:16px;margin:0"><strong>Non chiudere la pagina</strong>: ci vogliono pochi secondi.</p>
+      </div>
+      <div id="thanksBody" class="hidden">
+        <div style="font-size:44px;line-height:1">🪵</div>
+        <h2 id="thanksTitle">Grazie, hai completato il check-up!</h2>
+        <p style="font-size:16px;margin:0 0 14px">Le tue risposte ora le analizziamo noi. Riceverai <strong>il report completo con la tua valutazione</strong>: il tuo Indice Falegnametro, il profilo della tua azienda e un piano d'azione sulle 3 aree su cui lavorare per prime.</p>
+        <p style="font-size:16px;margin:0 0 18px">Il report <strong>ti verrà consegnato stampato, di persona</strong>.</p>
+        <div id="leadOk" class="ok hidden"></div>
+      </div>
+      <div id="leadErr" class="hidden"><p class="note" style="font-size:15px;color:var(--red)">Non sono riuscito a salvare le risposte. Controlla la connessione e riprova.</p><button class="btn" onclick="sendAll()">Riprova</button></div>
     </div>
+    <style>.spinner{width:46px;height:46px;margin:6px auto 14px;border:5px solid #eee;border-top-color:var(--red,#a10d2e);border-radius:50%;animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}</style>
   </div>
 </div>
 
@@ -427,17 +434,32 @@ function buildPayload(){
 }
 // Avvisa se si prova a chiudere la pagina mentre il report sta ancora partendo.
 window.addEventListener("beforeunload", e => { if (sending) { e.preventDefault(); e.returnValue = ""; } });
+// Report non ancora arrivato (es. pagina chiusa troppo presto): resta nel browser e riparte alla prossima apertura.
+const PENDING_KEY = "falegnametro_report_in_sospeso";
+function savePending(obj){ try { localStorage.setItem(PENDING_KEY, JSON.stringify(obj)); } catch(e) {} }
+function clearPending(){ try { localStorage.removeItem(PENDING_KEY); } catch(e) {} }
+async function resendPending(){
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); } catch(e) {}
+  if (!p || !SHEET_URL) return;
+  try { await post(p); clearPending(); } catch(e) { console.error(e); }
+}
+resendPending();
+
 async function sendAll(){
   if (sending) return;
   sending = true;
-  $("leadErr").classList.add("hidden"); $("leadOk").classList.add("hidden"); $("sendWait").classList.remove("hidden");
+  $("leadErr").classList.add("hidden"); $("thanksBody").classList.add("hidden"); $("sendWait").classList.remove("hidden");
   if (!sentId) sentId = "FM-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2,6).toUpperCase();
   try {
+    // la riga e il PDF si preparano in parallelo, così si fa prima
+    const pdfReady = reportSent ? null : buildReport().then(doc => doc.output("datauristring").split(",")[1]);
     if (!rowSent) { await post(buildPayload(), true); rowSent = true; }
     if (!reportSent) {
-      const doc = await buildReport();
-      const pdf = doc.output("datauristring").split(",")[1];
-      await post({type:"report", id: sentId, filename: reportName() + ".pdf", pdf});
+      const report = {type:"report", id: sentId, filename: reportName() + ".pdf", pdf: await pdfReady};
+      savePending(report);
+      await post(report);
+      clearPending();
       reportSent = true;
     }
   } catch(err) {
@@ -448,11 +470,12 @@ async function sendAll(){
   }
   sending = false;
   $("sendWait").classList.add("hidden");
+  $("thanksBody").classList.remove("hidden");
   const ok = $("leadOk");
-  ok.textContent = "✓ Risposte registrate. Ora puoi chiudere la pagina.";
+  ok.textContent = "✓ Risposte salvate. Ora puoi chiudere la pagina.";
   ok.classList.remove("hidden");
 }
-const cleanName = v => String(v || "").replace(/[^\w\sàèéìòùÀÈÉÌÒÙ'-]/gi,"").replace(/\s+/g," ").trim();
+const cleanName = v => String(v || "").replace(/&/g," e ").replace(/[^\p{L}\p{N}\s'-]/gu,"").replace(/\s+/g," ").trim();
 const reportName = () => ["Falegnametro", cleanName(lead && lead.azienda) || "report", cleanName(lead && lead.nome)].filter(Boolean).join(" - ");
 
 /* ===== REPORT PDF ===== */
