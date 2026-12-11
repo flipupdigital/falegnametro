@@ -434,16 +434,20 @@ function buildPayload(){
 }
 // Avvisa se si prova a chiudere la pagina mentre il report sta ancora partendo.
 window.addEventListener("beforeunload", e => { if (sending) { e.preventDefault(); e.returnValue = ""; } });
-// Report non ancora arrivato (es. pagina chiusa troppo presto): resta nel browser e riparte alla prossima apertura.
-const PENDING_KEY = "falegnametro_report_in_sospeso";
-function savePending(obj){ try { localStorage.setItem(PENDING_KEY, JSON.stringify(obj)); } catch(e) {} }
-function clearPending(){ try { localStorage.removeItem(PENDING_KEY); } catch(e) {} }
+// Dati non ancora arrivati (pagina chiusa troppo presto, rete assente, server occupato):
+// restano nel browser e ripartono da soli alla prossima apertura della pagina.
+const PENDING_KEY = "falegnametro_in_sospeso";
+function readPending(){ try { return JSON.parse(localStorage.getItem(PENDING_KEY) || "[]"); } catch(e) { return []; } }
+function writePending(list){ try { list.length ? localStorage.setItem(PENDING_KEY, JSON.stringify(list)) : localStorage.removeItem(PENDING_KEY); } catch(e) {} }
+function savePending(obj){ const l = readPending().filter(x => !(x.id === obj.id && (x.type||"row") === (obj.type||"row"))); l.push(obj); writePending(l); }
+function clearPending(obj){ writePending(readPending().filter(x => !(x.id === obj.id && (x.type||"row") === (obj.type||"row")))); }
 async function resendPending(){
-  let p = null;
-  try { p = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); } catch(e) {}
-  if (!p || !SHEET_URL) return;
-  try { await post(p); clearPending(); } catch(e) { console.error(e); }
+  if (!SHEET_URL) return;
+  // prima le righe, poi i report
+  const list = readPending().sort((a, b) => (a.type === "report") - (b.type === "report"));
+  for (const p of list) { try { await post(p); clearPending(p); } catch(e) { console.error(e); } }
 }
+try { localStorage.removeItem("falegnametro_report_in_sospeso"); } catch(e) {}
 resendPending();
 
 async function sendAll(){
@@ -454,12 +458,18 @@ async function sendAll(){
   try {
     // la riga e il PDF si preparano in parallelo, così si fa prima
     const pdfReady = reportSent ? null : buildReport().then(doc => doc.output("datauristring").split(",")[1]);
-    if (!rowSent) { await post(buildPayload(), true); rowSent = true; }
+    let report = null;
+    if (!rowSent) {
+      const row = buildPayload(); savePending(row);
+      const rowPost = post(row, true);
+      // mentre la riga parte, il PDF viene messo da parte: se qualcosa va storto si reinvia tutto alla prossima apertura
+      if (!reportSent) { report = {type:"report", id: sentId, filename: reportName() + ".pdf", pdf: await pdfReady}; savePending(report); }
+      await rowPost; clearPending(row); rowSent = true;
+    }
     if (!reportSent) {
-      const report = {type:"report", id: sentId, filename: reportName() + ".pdf", pdf: await pdfReady};
-      savePending(report);
+      if (!report) { report = {type:"report", id: sentId, filename: reportName() + ".pdf", pdf: await pdfReady}; savePending(report); }
       await post(report);
-      clearPending();
+      clearPending(report);
       reportSent = true;
     }
   } catch(err) {
